@@ -9,7 +9,7 @@ Usage:
 The JSON file must contain a "workflow" key that selects which workflow to run.
 Valid workflow values: sampling, be_hess, extract,
 mbe, mbe_extract, pre_exp,
-geom_benchmark, energy_benchmark, nm_sampling
+geom_benchmark, energy_benchmark, nm_sampling, sapt
 """
 import argparse
 import json
@@ -29,6 +29,7 @@ from .models import (
     NmSamplingConfig,
     MbeConfig,
     MbeExtractConfig,
+    SaptConfig,
 )
 from .adapters.qcfractal_adapter import connect
 
@@ -42,6 +43,7 @@ WORKFLOW_MODELS = {
     "nm_sampling": NmSamplingConfig,
     "mbe": MbeConfig,
     "mbe_extract": MbeExtractConfig,
+    "sapt": SaptConfig,
 }
 
 
@@ -186,6 +188,8 @@ def main():
         from .workflows.mbe import run
     elif workflow == "mbe_extract":
         from .workflows.mbe_extract import run
+    elif workflow == "sapt":
+        from .workflows.sapt import run
 
     run(config, client)
 
