@@ -63,6 +63,7 @@ This is the easiest way to create a new configuration file — start from the sc
 | `extract` | Extract binding energies, apply ZPVE corrections, and generate summary tables and plots |
 | `mbe` | Submit and monitor many-body-expansion binding energies on existing binding sites at a higher level of theory |
 | `mbe_extract` | Assemble MBE binding energies and n-body decomposition tables, optionally borrowing a ZPVE correction from `be_hess` |
+| `sapt` | Build two-fragment SAPT molecules from optimized binding sites and submit SAPT single points |
 | `pre_exp` | Compute transition-state-theory pre-exponential desorption factors over a temperature range |
 | `geom_benchmark` | Benchmark DFT geometry optimizations and per-step force RMSD along the reference trajectory against high-level reference data |
 | `energy_benchmark` | Benchmark DFT binding energies against high-level reference values (CBS extrapolation), with optional gCP correction |
@@ -77,6 +78,7 @@ examples/
   extract.json
   mbe.json
   mbe_extract.json
+  sapt.json
   pre_exp.json
   geom_benchmark.json
   energy_benchmark.json
