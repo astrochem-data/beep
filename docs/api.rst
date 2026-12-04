@@ -82,6 +82,10 @@ Pure computational logic with no external server dependencies.
    :members:
    :undoc-members:
 
+.. automodule:: beep.core.sapt
+   :members:
+   :undoc-members:
+
 Models (``beep.models``)
 ------------------------
 
@@ -120,6 +124,10 @@ Pydantic configuration models for each workflow.
    :undoc-members:
 
 .. automodule:: beep.models.nm_sampling
+   :members:
+   :undoc-members:
+
+.. automodule:: beep.models.sapt
    :members:
    :undoc-members:
 
@@ -170,6 +178,10 @@ Orchestration layer that ties core logic and adapters together.
    :undoc-members:
 
 .. automodule:: beep.workflows.nm_sampling
+   :members:
+   :undoc-members:
+
+.. automodule:: beep.workflows.sapt
    :members:
    :undoc-members:
 
