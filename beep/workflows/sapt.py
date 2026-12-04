@@ -5,14 +5,16 @@ import re
 from pathlib import Path
 
 from ..adapters import qcfractal_adapter as qcf
+from ..core.logging_utils import beep_banner, padded_log
 from ..core.sapt import build_sapt_molecule, extract_sapt_components
 from ..models.base import safe_config_dump
 from ..models.sapt import SaptConfig
 
 
-ENTRY_CLUSTER_PATTERN = re.compile(
-    r"^(.+)_(W[1-9][0-9]*_[0-9]+)_([0-9]+)$",
-    re.IGNORECASE,
+welcome_msg = beep_banner(
+    "SAPT",
+    tagline="Electrostatics, exchange, induction, dispersion.",
+    authors="Namrata Rani",
 )
 
 
@@ -38,81 +40,123 @@ def sapt_spec_name(config: SaptConfig) -> str:
     return f"{config.method}_{config.basis}".lower()
 
 
-def sapt_keywords(config: SaptConfig) -> dict[str, object]:
-    """Return SAPT keywords, inferring UHF for open-shell fragments."""
-    keywords = dict(config.keywords)
+def sapt_keywords(config: SaptConfig, open_shell: bool) -> dict[str, object]:
+    """Return the SAPT keywords; UHF unless a reference is given when a
+    fragment is open-shell."""
+    keywords = dict(config.qc_keywords)
     has_reference = any(key.lower() == "reference" for key in keywords)
-    open_shell = config.surface_multiplicity > 1 or config.molecule_multiplicity > 1
     if open_shell and not has_reference:
         keywords["reference"] = "uhf"
     return keywords
 
 
 def explicit_requested_entries(requested) -> set[str] | None:
-    """Return explicitly requested entries, or None when all are requested."""
+    """Return the explicitly requested entries, or None when all are requested."""
     if requested == "all":
         return None
     if isinstance(requested, list):
-        for entry in requested:
-            entry_cluster(entry)
         return set(requested)
     if isinstance(requested, dict):
         entries = set()
         for cluster, chosen in requested.items():
             if not isinstance(chosen, list):
                 raise ValueError(f"entries['{cluster}'] must be a list")
-            for entry in chosen:
-                if entry_cluster(entry) != cluster.upper():
-                    raise ValueError(f"Entry '{entry}' does not belong to cluster {cluster.upper()}")
-                entries.add(entry)
+            entries.update(chosen)
         return entries
     raise ValueError("entries must be 'all', a list, or a cluster-to-list mapping")
 
 
-def entry_cluster(entry_name: str) -> str:
-    """Return the water-cluster token encoded in a binding-site entry name."""
-    match = ENTRY_CLUSTER_PATTERN.fullmatch(entry_name)
-    if match is None:
-        raise ValueError(f"Invalid SAPT entry name '{entry_name}'")
-    return match.group(2).upper()
-
-
 def requested_entries_for_cluster(requested, cluster: str) -> list[str] | None:
-    """Return requested entries for one cluster, or None when all are requested."""
-    cluster = cluster.upper()
-    if requested == "all":
+    """Entries requested for one cluster: None = every entry of the cluster.
+
+    A plain list names entries without saying which cluster they belong to,
+    so it is matched against each cluster's dataset (see
+    selected_entries_for_cluster); a mapping is keyed by cluster name,
+    case-insensitively.
+    """
+    if requested == "all" or isinstance(requested, list):
         return None
-    if isinstance(requested, list):
-        return [entry for entry in requested if entry_cluster(entry) == cluster]
     if isinstance(requested, dict):
-        chosen = requested.get(cluster, requested.get(cluster.lower(), []))
-        if not isinstance(chosen, list):
-            raise ValueError(f"entries['{cluster}'] must be a list")
-        for entry in chosen:
-            if entry_cluster(entry) != cluster:
-                raise ValueError(f"Entry '{entry}' does not belong to cluster {cluster}")
-        return chosen
+        for key, chosen in requested.items():
+            if key.upper() == cluster.upper():
+                if not isinstance(chosen, list):
+                    raise ValueError(f"entries['{key}'] must be a list")
+                return chosen
+        return []
     raise ValueError("entries must be 'all', a list, or a cluster-to-list mapping")
 
 
 def selected_entries_for_cluster(requested, cluster: str, available: list[str]) -> list[str]:
-    """Select entries for one cluster from 'all', a list, or a mapping."""
+    """Select one cluster's entries from 'all', a list, or a mapping."""
+    if isinstance(requested, list):
+        return [entry for entry in requested if entry in set(available)]
     chosen = requested_entries_for_cluster(requested, cluster)
     if chosen is None:
-        chosen = list(available)
-
+        return list(available)
     missing = sorted(set(chosen) - set(available))
     if missing:
-        raise KeyError(f"Entries not found in cluster {cluster.upper()}: {', '.join(missing)}")
+        raise KeyError(f"Entries not found in cluster {cluster}: {', '.join(missing)}")
     return chosen
+
+
+def resolve_adsorbate(config: SaptConfig, client) -> tuple[int, int, int]:
+    """Adsorbate atom count, charge and multiplicity.
+
+    From the isolated adsorbate in small_molecule_collection unless
+    adsorbate_atoms is set; explicit molecule_charge / molecule_multiplicity
+    always win.
+    """
+    if config.adsorbate_atoms is not None:
+        n_atoms, charge, multiplicity = config.adsorbate_atoms, 0, 1
+    else:
+        small_ds = qcf.get_collection(client, "OptimizationDataset", config.small_molecule_collection)
+        adsorbate = qcf.fetch_final_molecule(small_ds, config.molecule, config.optimization_spec)
+        n_atoms = len(adsorbate.symbols)
+        charge = int(round(adsorbate.molecular_charge))
+        multiplicity = int(adsorbate.molecular_multiplicity)
+    if config.molecule_charge is not None:
+        charge = config.molecule_charge
+    if config.molecule_multiplicity is not None:
+        multiplicity = config.molecule_multiplicity
+    return n_atoms, charge, multiplicity
+
+
+def config_summary_msg(config: SaptConfig, adsorbate: tuple[int, int, int]) -> str:
+    """Format a summary of the SAPT configuration."""
+    n_atoms, charge, multiplicity = adsorbate
+    separator = "-" * 88
+    source = ("adsorbate_atoms" if config.adsorbate_atoms is not None
+              else f"{config.small_molecule_collection}/{config.molecule}")
+    lines = [
+        "",
+        separator,
+        f"  Molecule:              {config.molecule}",
+        f"  Surface model:         {config.surface_model}",
+        f"  Geometries:            {config.optimization_spec}",
+        f"  Adsorbate fragment:    {n_atoms} atoms (from {source}), charge {charge}, multiplicity {multiplicity}",
+        f"  Surface fragment:      charge {config.surface_charge}, multiplicity {config.surface_multiplicity}",
+        f"  SAPT level:            {config.method}/{config.basis} ({config.program})",
+        f"  Entries:               {config.entries if config.entries == 'all' else len(explicit_requested_entries(config.entries))}",
+        f"  Excluded clusters:     {', '.join(config.exclude_clusters) or 'none'}",
+        f"  Tag:                   {config.sapt_tag}",
+        f"  Dry run:               {config.dry_run}",
+        separator,
+        "",
+    ]
+    return "\n".join(lines)
 
 
 def _complete_record(record) -> bool:
     return record is not None and qcf.is_complete(record.status) and record.final_molecule is not None
 
 
-def collect_fragmented_entries(config: SaptConfig, client, logger) -> list[tuple[str, object]]:
-    """Collect fragmented SAPT molecules from completed optimization records."""
+def collect_fragmented_entries(config: SaptConfig, client, logger, adsorbate) -> list[tuple[str, object]]:
+    """Collect fragmented SAPT molecules from completed optimization records.
+
+    ``adsorbate`` is the (atom count, charge, multiplicity) of the adsorbate
+    fragment, see :func:`resolve_adsorbate`.
+    """
+    n_adsorbate_atoms, molecule_charge, molecule_multiplicity = adsorbate
     surface_ds = qcf.get_collection(client, "OptimizationDataset", config.surface_model)
     exclusions = {cluster.upper() for cluster in config.exclude_clusters}
     fragmented_entries = []
@@ -153,11 +197,11 @@ def collect_fragmented_entries(config: SaptConfig, client, logger) -> list[tuple
                 continue
             fragmented = build_sapt_molecule(
                 record.final_molecule,
-                cluster,
+                n_adsorbate_atoms,
                 surface_charge=config.surface_charge,
                 surface_multiplicity=config.surface_multiplicity,
-                molecule_charge=config.molecule_charge,
-                molecule_multiplicity=config.molecule_multiplicity,
+                molecule_charge=molecule_charge,
+                molecule_multiplicity=molecule_multiplicity,
             )
             fragmented_entries.append((entry_name, fragmented))
             complete += 1
@@ -246,8 +290,11 @@ def run(config: SaptConfig, client) -> None:
 
     try:
         (res_folder / f"sapt_{config.molecule}.json").write_text(safe_config_dump(config))
-        logger.info(f"Preparing SAPT workflow for {config.molecule}")
-        entries = collect_fragmented_entries(config, client, logger)
+        logger.info(welcome_msg)
+        adsorbate = resolve_adsorbate(config, client)
+        logger.info(config_summary_msg(config, adsorbate))
+        padded_log(logger, "Building SAPT fragments")
+        entries = collect_fragmented_entries(config, client, logger, adsorbate)
         if not entries:
             logger.info("No completed optimization entries found. Nothing to process.")
             return
@@ -271,7 +318,7 @@ def run(config: SaptConfig, client) -> None:
             method=config.method,
             basis=config.basis,
             program=config.program,
-            keywords=sapt_keywords(config),
+            keywords=sapt_keywords(config, open_shell=config.surface_multiplicity > 1 or adsorbate[2] > 1),
             description=f"{config.method}/{config.basis} SAPT energy decomposition",
         )
         meta = qcf.submit_singlepoints_in_dataset(

@@ -9,7 +9,6 @@ from beep.core.sapt import (
     HARTREE_TO_KCAL_MOL,
     build_sapt_molecule,
     extract_sapt_components,
-    water_count_from_cluster,
 )
 
 
@@ -26,17 +25,9 @@ def _combined_structure(cluster, adsorbate_symbols):
     )
 
 
-@pytest.mark.parametrize(
-    ("cluster_name", "expected"),
-    [("W5_01", 5), ("w22_14", 22)],
-)
-def test_water_count_from_cluster(cluster_name, expected):
-    assert water_count_from_cluster(cluster_name) == expected
-
-
 def test_build_sapt_molecule_for_w5_so2(ws5_cluster):
     structure = _combined_structure(ws5_cluster, ["S", "O", "O"])
-    fragmented = build_sapt_molecule(structure, "W5_01")
+    fragmented = build_sapt_molecule(structure, 3)
 
     assert [len(fragment) for fragment in fragmented.fragments] == [15, 3]
     assert list(fragmented.symbols[fragmented.fragments[1]]) == ["S", "O", "O"]
@@ -48,7 +39,7 @@ def test_build_sapt_molecule_for_w5_so2(ws5_cluster):
 def test_build_sapt_molecule_for_w22_diol(w22_cluster):
     diol_symbols = ["C", "C", "O", "O", "H", "H", "H", "H", "H", "H"]
     structure = _combined_structure(w22_cluster, diol_symbols)
-    fragmented = build_sapt_molecule(structure, "W22_01")
+    fragmented = build_sapt_molecule(structure, len(diol_symbols))
 
     assert [len(fragment) for fragment in fragmented.fragments] == [66, 10]
     assert list(fragmented.symbols[fragmented.fragments[1]]) == diol_symbols
@@ -58,7 +49,7 @@ def test_build_sapt_molecule_preserves_fragment_metadata(ws5_cluster):
     structure = _combined_structure(ws5_cluster, ["O", "H"])
     fragmented = build_sapt_molecule(
         structure,
-        "W5_01",
+        2,
         molecule_charge=0,
         molecule_multiplicity=2,
     )
@@ -68,33 +59,41 @@ def test_build_sapt_molecule_preserves_fragment_metadata(ws5_cluster):
     assert fragmented.molecular_multiplicity == 2
 
 
-def test_build_sapt_molecule_rejects_invalid_surface_composition(ws5_cluster):
-    symbols = list(ws5_cluster.symbols)
-    symbols[0] = "C"
+def test_build_sapt_molecule_works_for_any_surface_composition():
+    """No water-only assumption: a CO2 cluster with a CO2 adsorbate splits on
+    the adsorbate atom count alone."""
+    symbols = ["C", "O", "O"] * 4
     structure = Molecule(
-        symbols=symbols + ["S", "O", "O"],
-        geometry=np.vstack(
-            [
-                ws5_cluster.geometry,
-                np.arange(9, dtype=float).reshape(3, 3) + 100.0,
-            ]
-        ),
+        symbols=symbols,
+        geometry=np.arange(len(symbols) * 3, dtype=float).reshape(-1, 3),
         fix_com=True,
         fix_orientation=True,
     )
+    fragmented = build_sapt_molecule(structure, 3)
 
-    with pytest.raises(ValueError, match="Water validation failed"):
-        build_sapt_molecule(structure, "W5_01")
-
-
-def test_build_sapt_molecule_rejects_missing_adsorbate(ws5_cluster):
-    with pytest.raises(ValueError, match="at least one adsorbate atom"):
-        build_sapt_molecule(ws5_cluster, "W5_01")
+    assert [len(fragment) for fragment in fragmented.fragments] == [9, 3]
 
 
-def test_water_count_rejects_invalid_cluster_name():
-    with pytest.raises(ValueError, match="Invalid water-cluster name"):
-        water_count_from_cluster("ice_cluster")
+def test_build_sapt_molecule_couples_open_shell_fragments_high_spin():
+    """Two OH radicals (doublets) couple to a triplet dimer."""
+    structure = Molecule(
+        symbols=["O", "H", "O", "H"],
+        geometry=np.array([[0.0, 0, 0], [1.8, 0, 0], [5.0, 0, 0], [6.8, 0, 0]]),
+        molecular_multiplicity=3,
+        fix_com=True,
+        fix_orientation=True,
+    )
+    fragmented = build_sapt_molecule(
+        structure, 2, surface_multiplicity=2, molecule_multiplicity=2,
+    )
+
+    assert fragmented.fragment_multiplicities == [2, 2]
+    assert fragmented.molecular_multiplicity == 3
+
+
+def test_build_sapt_molecule_rejects_structure_without_surface(ws5_cluster):
+    with pytest.raises(ValueError, match="at least one surface atom"):
+        build_sapt_molecule(ws5_cluster, len(ws5_cluster.symbols))
 
 
 def _sapt_qcvars(case=str.lower):
@@ -109,7 +108,9 @@ def _sapt_qcvars(case=str.lower):
 
 
 def test_extract_sapt_components_from_qcfractal_record():
-    record = SimpleNamespace(extras={"qcvars": _sapt_qcvars()})
+    """A QCFractal record keeps the QC variables, lowercased, in
+    ``properties``; its ``extras`` is an empty dict."""
+    record = SimpleNamespace(properties=_sapt_qcvars(), extras={})
     result = extract_sapt_components(record)
 
     assert result["electrostatics_kcal_mol"] == pytest.approx(
@@ -125,6 +126,15 @@ def test_extract_sapt_components_from_qcfractal_record():
         -0.004 * HARTREE_TO_KCAL_MOL
     )
     assert result["total_sapt_kcal_mol"] == pytest.approx(
+        -0.011 * HARTREE_TO_KCAL_MOL
+    )
+
+
+def test_extract_sapt_components_from_qcengine_result_extras():
+    """A plain QCEngine result keeps them under extras['qcvars']."""
+    result = SimpleNamespace(properties=None, extras={"qcvars": _sapt_qcvars(str.upper)})
+
+    assert extract_sapt_components(result)["total_sapt_kcal_mol"] == pytest.approx(
         -0.011 * HARTREE_TO_KCAL_MOL
     )
 

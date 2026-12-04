@@ -57,9 +57,9 @@ The codebase is organized into four layers:
 - **Adapters** (``beep.adapters``) — Thin wrappers around external services
   (QCFractal server I/O), isolating all network and database access.
 - **Workflows** (``beep.workflows``) — Orchestration layer that ties core logic
-  and adapters together into the nine user-facing workflows (``sampling``,
+  and adapters together into the ten user-facing workflows (``sampling``,
   ``be_hess``, ``extract``, ``mbe``, ``mbe_extract``, ``pre_exp``,
-  ``geom_benchmark``, ``energy_benchmark``, ``nm_sampling``).
+  ``geom_benchmark``, ``energy_benchmark``, ``nm_sampling``, ``sapt``).
 
 A single CLI entry point (``beep --config input.json``) dispatches to the
 appropriate workflow based on the configuration file.

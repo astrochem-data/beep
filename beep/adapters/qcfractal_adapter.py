@@ -2009,10 +2009,8 @@ def add_energy_spec(
 ) -> str:
     """Add an SP energy ``QCSpecification`` to a ``SinglepointDataset``.
 
-    Sister of :func:`add_gradient_spec` for the energy driver — used by
-    ``be_comp_periodic`` to register the BE electronic + dispersion specs
-    on the complex, bare-surface, and gas-phase SinglepointDatasets.
-    Idempotent; returns the lowercased spec name actually registered.
+    Sister of :func:`add_gradient_spec` for the energy driver. Idempotent;
+    returns the lowercased spec name actually registered.
     """
     qc_spec = QCSpecification(
         program=program,
@@ -2026,36 +2024,6 @@ def add_energy_spec(
         name=name, specification=qc_spec, description=description,
     )
     _check_insert_meta(meta, f"singlepoint specification '{name}' in {ds_sp.name}")
-    return name
-
-
-def add_energy_spec(
-    ds_sp: SinglepointDataset,
-    spec_name: str,
-    method: str,
-    basis: Optional[str],
-    program: str = "psi4",
-    keywords: Optional[dict] = None,
-    description: str = "",
-) -> str:
-    """Add an energy ``QCSpecification`` to a ``SinglepointDataset``.
-
-    Idempotent: ``add_specification`` silently reports already-existing
-    specs. Returns the lowercased specification name actually registered.
-    """
-    qc_spec = QCSpecification(
-        program=program,
-        driver=SinglepointDriver.energy,
-        method=method,
-        basis=basis,
-        keywords=keywords or {},
-    )
-    name = spec_name.lower()
-    ds_sp.add_specification(
-        name=name,
-        specification=qc_spec,
-        description=description,
-    )
     return name
 
 

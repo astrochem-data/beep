@@ -364,7 +364,7 @@ def test_sapt_config_is_generic(molecule, surface_model, optimization_spec):
     assert cfg.method == "sapt0"
     assert cfg.basis == "jun-cc-pvdz"
     assert cfg.entries == "all"
-    assert cfg.dry_run is True
+    assert cfg.dry_run is False
 
 
 def test_sapt_config_accepts_entry_mapping_and_fragment_metadata():

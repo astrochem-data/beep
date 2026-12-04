@@ -89,6 +89,8 @@ Workflows
      - Benchmark DFT binding energies against high-level reference values (CBS extrapolation), with optional gCP correction
    * - ``nm_sampling``
      - Benchmark DFT gradients on ± normal-mode displacements against a high-level (CCSD(T)) reference, with per-band force-RMSE ranking
+   * - ``sapt``
+     - Build two-fragment SAPT molecules from optimized binding sites, submit SAPT single points and tabulate the energy components
 
 Output Directory Structure
 --------------------------

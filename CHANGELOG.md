@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] — 0.17.0.dev
 
+### Added
+
+- **New workflow `sapt`** (contributed by Namrata Rani, #34). Builds a
+  two-fragment molecule (surface, adsorbate) from every completed binding
+  site of `<molecule>_<cluster>` at `optimization_spec`, submits a SAPT
+  single point per site through QCFractal (default SAPT0/jun-cc-pVDZ, Psi4,
+  tag `sapt`), and writes the electrostatics, exchange, induction,
+  dispersion and total SAPT energies per site to `sapt_results.csv`.
+  Entries are selected as `"all"`, a list, or a cluster-to-list mapping.
+  The surface and adsorbate split on the adsorbate's atom count, read from
+  `small_molecule_collection` (with its charge and multiplicity) or given
+  as `adsorbate_atoms`, so any cluster composition works. Open-shell
+  fragments get a UHF reference unless `qc_keywords` sets one. The
+  components are read from `record.properties`, where QCFractal keeps
+  Psi4's QC variables. `dry_run: true` writes the fragment plan without
+  creating datasets. `examples/sapt.json`.
+
 ## [0.16.0] — 2026-12-04
 
 ### Removed

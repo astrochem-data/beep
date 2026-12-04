@@ -3,7 +3,7 @@ from typing import Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, field_validator
 
-from .base import ServerConfig, lowercase_str
+from .base import ServerConfig, lowercase_str, QC_KEYWORDS_DESCRIPTION
 
 
 EntrySelection = Union[Literal["all"], List[str], Dict[str, List[str]]]
@@ -21,7 +21,28 @@ class SaptConfig(BaseModel):
     surface_model: str = Field(
         ...,
         min_length=1,
-        description="OptimizationDataset containing the surface cluster names",
+        description=(
+            "OptimizationDataset whose entry names are the surface clusters; the "
+            "binding sites of cluster <c> are in the OptimizationDataset "
+            "'<molecule>_<c>' (the layout the sampling workflow writes)"
+        ),
+    )
+    small_molecule_collection: str = Field(
+        "Small_molecules",
+        description=(
+            "OptimizationDataset holding the isolated adsorbate '<molecule>', "
+            "optimized at optimization_spec. Its atom count splits each binding "
+            "site into surface (first atoms) and adsorbate (last atoms), and its "
+            "charge and multiplicity are the adsorbate fragment's defaults"
+        ),
+    )
+    adsorbate_atoms: Optional[int] = Field(
+        None,
+        gt=0,
+        description=(
+            "Number of adsorbate atoms at the end of every binding site. Overrides "
+            "the lookup in small_molecule_collection, which is then not read"
+        ),
     )
     optimization_spec: str = Field(
         ...,
@@ -43,20 +64,21 @@ class SaptConfig(BaseModel):
     method: str = Field("sapt0", min_length=1, description="SAPT energy method")
     basis: str = Field("jun-cc-pvdz", min_length=1, description="Orbital basis set")
     program: str = Field("psi4", min_length=1, description="QC program")
-    keywords: Dict[str, object] = Field(
+    qc_keywords: Dict[str, object] = Field(
         default_factory=lambda: {
             "scf_type": "df",
             "freeze_core": True,
             "guess": "sad",
         },
-        description="Program-specific keywords for the SAPT calculation",
+        description=QC_KEYWORDS_DESCRIPTION + " Without 'reference', UHF is used "
+        "when a fragment is open-shell.",
     )
     sapt_tag: Optional[str] = Field(
         "sapt",
         description="QCFractal compute tag for SAPT tasks",
     )
     dry_run: bool = Field(
-        True,
+        False,
         description=(
             "If true, build fragmented SAPT entries and write the plan report "
             "without creating/submitting QCFractal records"
@@ -78,11 +100,21 @@ class SaptConfig(BaseModel):
         ge=1,
         description="Spin multiplicity of the surface fragment",
     )
-    molecule_charge: int = Field(0, description="Charge of the adsorbate fragment")
-    molecule_multiplicity: int = Field(
-        1,
+    molecule_charge: Optional[int] = Field(
+        None,
+        description=(
+            "Charge of the adsorbate fragment. Default: the charge of the adsorbate "
+            "in small_molecule_collection (0 when adsorbate_atoms is given)"
+        ),
+    )
+    molecule_multiplicity: Optional[int] = Field(
+        None,
         ge=1,
-        description="Spin multiplicity of the adsorbate fragment",
+        description=(
+            "Spin multiplicity of the adsorbate fragment. Default: the multiplicity "
+            "of the adsorbate in small_molecule_collection (1 when adsorbate_atoms "
+            "is given)"
+        ),
     )
 
     _lower_optimization_spec = field_validator("optimization_spec")(lowercase_str)

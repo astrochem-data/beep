@@ -6,25 +6,27 @@
         "password": null,
         "verify": false
     },
-    "molecule": "SO2",
-    "surface_model": "w5-7",
+    "molecule": "CO",
+    "surface_model": "my_cluster_collection",
+    "small_molecule_collection": "Small_molecules",
     "optimization_spec": "mpwb1k-d3bj_def2-tzvpd",
-    "entries": ["SO2_W5_01_0008"],
+    "entries": "all",
     "exclude_clusters": [],
+    "adsorbate_atoms": null,
     "method": "sapt0",
     "basis": "jun-cc-pvdz",
     "program": "psi4",
-    "keywords": {
+    "qc_keywords": {
         "scf_type": "df",
         "freeze_core": true,
         "guess": "sad"
     },
     "sapt_tag": "sapt",
-    "dry_run": true,
+    "dry_run": false,
     "wait_for_completion": false,
     "wait_interval": 600,
     "surface_charge": 0,
     "surface_multiplicity": 1,
-    "molecule_charge": 0,
-    "molecule_multiplicity": 1
+    "molecule_charge": null,
+    "molecule_multiplicity": null
 }
