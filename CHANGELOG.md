@@ -5,9 +5,79 @@ All notable changes to BEEP are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — 0.16.0.dev
+## [0.16.0] — 2026-12-04
+
+### Removed
+
+- **Periodic workflows moved to beep-mlp.** `sampling_periodic`,
+  `be_comp_periodic` and `be_assemble_periodic`, developed during this
+  cycle, together with their configuration models, the periodic sampler,
+  the periodic stoichiometry helpers and their examples, now live in
+  beep-mlp. Run them as `beep-mlp <workflow> --config FILE` with the same
+  JSON configuration. BEEP keeps cluster MACE support and the shared
+  QCFractal utilities. No periodic workflow was part of a BEEP release.
 
 ### Added
+
+- **`geom_benchmark` and `nm_sampling`: optional VV10 `-V` functionals.**
+  `include_nl_functionals` adds B97M-V, ωB97M-V and ωB97X-V (def2-TZVPD in
+  `geom_benchmark`) to the benchmark. They run through the ORCA driver with
+  `SCNL`, whatever `dft_optimization_program` / `dft_program` is set to,
+  because Psi4 has no analytic VV10 gradient. `geom_benchmark` takes a
+  separate queue tag `tag_nl_geometry` for them (default
+  `tag_dft_geometry`). Off by default.
+
+- **`geom_benchmark`: optional RMSD deduplication of trajectory frames.**
+  `trajectory_dedup_rmsd` (Å, e.g. 0.02) keeps only reference-trajectory
+  frames that differ by more than this Kabsch-aligned RMSD from the last
+  kept one, so no SP+gradients are computed on the near-identical frames
+  of an optimizer's stationary tail; `trajectory_dedup_min_frames` sets a
+  per-structure floor. The filter acts on the shared reference frame set,
+  so the reference and every functional stay aligned. Default off.
+  `_trajref` entries are now named by the frame's index in the full
+  reference trajectory, so a frame keeps its entry whatever dedup
+  threshold a run uses.
+
+- **`nm_sampling`: force-error decomposition and predicted geometry
+  shift.** The force error of every ± displacement pair is split into the
+  offset (error already present at the displacement centre) and the
+  response (error that grows with the displacement), and per fragment
+  into the net force and torque (purely intermolecular). The offset is
+  converted into a predicted shift of each functional's minimum,
+  Δx = H⁺·ΔF, excluding modes below `geometry_shift_min_freq_cm`. New
+  `ranking_metric` (`"intermolecular"`, default, `"response"` or
+  `"total"`) sorts the decomposition table and picks the best functional
+  per group; all metrics are always reported.
+
+- **`nm_sampling`: `manual_modes`.** A per-structure list of 0-based mode
+  indices (as in the pre-run JSON/molden output) to displace instead of the
+  automatic band-cap selection, each at the amplitude of its own band.
+  Structures not listed keep the automatic selection.
+
+- **`energy_benchmark`: SCF state check for open-shell CBS.** For
+  open-shell adsorbates the SCF interaction and binding energies are first
+  computed along the whole CBS basis series. If they change by more than
+  `scf_jump_threshold` (default 1.0 kcal/mol) between adjacent bases, the
+  UHF solutions belong to different electronic states, and the workflow
+  stops before the correlated calculations so the site can be replaced.
+
+- **`energy_benchmark`: `cbs_level_of_theory` selects the basis family.**
+  The CBS bases are taken verbatim from `cbs_level_of_theory`, so the
+  tight-d family (`aug-cc-pV(X+d)Z`) works alongside the default
+  `aug-cc-pVXZ`; the extrapolation picks the D/T/Q points by cardinal
+  number.
+
+- **`be_hess`: MACE Hessians.** Hessians for binding sites optimized with
+  an MLP use the MACE harness: the model alias of the optimization level
+  (e.g. `lmft-ch4-b3lypd4-v4`) is mapped to its model file, with the
+  harness defaults.
+
+- **`be_hess`: dispersion functionals without a bare Psi4 form.**
+  `wb97m-d3bj`, `b97m-d3bj`, `b97-d3bj` and `b97-d3mbj` are submitted and
+  read as one integrated Psi4 specification instead of the usual separated
+  bare-functional plus bare-dispersion pair, because Psi4 defines no
+  `wb97m`, `b97m` or `b97` functional. The list is derived from Psi4's
+  functional table and checked against it by a test.
 
 - **`geom_benchmark`: intermolecular / intramolecular decomposition of
   the trajectory force benchmark.** The trajectory force RMSD pooled
@@ -34,343 +104,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   torque only), config validation, ranking-key selection and the
   metrics integration.
 
-### Fixed
+- **Commit-authorship policy + CI enforcement** (`CONTRIBUTING.md`,
+  `.github/workflows/attribution.yaml`,
+  `.github/scripts/check_ai_attribution.py`). The authors of a commit have
+  to be people: AI assistants may be used freely and disclosed freely
+  (`Made-with:` trailers, message-body mentions), but must not appear as
+  commit author, committer, or `Co-authored-by:` trailer. A pull-request-only
+  CI job checks the commits each PR adds (merged history is never
+  retro-failed); detection keys on vendor email addresses, bot accounts, and
+  assistant product names, never on a bare first name. Adapted from the
+  equivalent policy in the stvogt/mace fork. BEEP's first CI workflow.
 
-- **`sampling`: resume submits missing refinement calculations.** Every
-  nonempty refinement dataset is now submitted at the requested refinement
-  level before checking the binding-site target, even when harvesting adds
-  no new geometries. This recovers interrupted submissions and supports a
-  changed refinement level. Existing calculation records are reused, and
-  empty datasets are skipped.
-
-- **`mbe_extract`: higher-order decomposition and convergence.** Extraction
-  now retains every reported n-body energy contribution for CP, NOCP and VMFC,
-  and writes cumulative and per-order CSV/report columns beyond third order.
-  The geometric-tail estimate uses the highest two adjacent interaction
-  increments. Missing/non-finite terms or a zero denominator leave the
-  estimate unavailable instead of falling back to a misleading lower-order
-  ratio. Existing first-through-third-order column names are preserved.
-
-- **`pre_exp`: atoms got a zero prefactor.** With all three moments of
-  inertia zero, `is_linear_rotor(0, 0)` is false and the nonlinear branch
-  multiplied by `sqrt(Ia Ib Ic) = 0`, so `pre_exponential_factor` returned
-  `nu = 0` for H, C, N, O. Atoms are now detected (`is_atom`, all moments
-  below 1e-50 kg m^2) and take `q_rot = 1`, so `nu` reduces to the
-  translational term. Test added.
-
-- **`be_comp_periodic`: the gas-phase adsorbate must be optimized at
-  the geometry level, as in `be_hess`.** `gas_adsorbate()` looked for
-  the adsorbate optimized at the *electronic* LOT and, when the
-  small-molecule collection had no such spec (the usual case for an
-  MLP), silently fell back to the entry's input geometry. The BE/DE
-  reference was then not a minimum of the potential and every BE
-  shifted by the same amount (CO with the MPWB1K input geometry under
-  a B3LYP-D4 MACE model: r(CO) 1.114 vs 1.125 Å, BE too strong by
-  0.15 kcal/mol at every site; IE unaffected). For `quantity` 'be' and
-  'all' the adsorbate is now read at `opt_level_of_theory`, the level
-  of the complexes and bare surfaces, and a missing spec or an
-  incomplete record raises with "please optimize it first". 'ie' only
-  needs the adsorbate's charge and multiplicity and still uses the
-  entry geometry; single atoms need no optimization.
-- **`sampling`: relaunches resume instead of re-sampling finished
-  clusters.** `run()` walked the clusters in order and ran a full
-  placement + gfn2 round on each one before checking the target, so a
-  relaunch after a crash or a timeout re-sampled every finished cluster
-  (a whole gfn2 batch per cluster, often hitting the 24 h limit again
-  before reaching the remaining ones), and a running workflow never
-  revisited a cluster whose sampling optimizations finished or were
-  reset after it had moved on. `run()` is now three phases: a pre-scan
-  that opens every cluster's `pre_<mol>_<w>` / `<mol>_<w>` datasets and
-  logs a resume table (sampled / complete / refined per cluster); a
-  harvest pass (new `harvest_cluster`) that waits for pending sampling
-  optimizations, filters the completed ones not yet in the refinement
-  dataset and resubmits refinement for the new unique sites, without
-  generating any placements; and a top-up pass that runs the existing
-  per-cluster placement loop only while the global refined count is
-  still below `total_binding_sites`, visiting never-sampled clusters
-  first and topping up already-sampled ones only if the target is still
-  unmet after every cluster has had one round (a second round on a
-  sampled cluster mostly rediscovers minima the filter already
-  removed). After harvesting, refinement is resubmitted for every
-  cluster with refined entries (idempotent), so sites registered by a
-  run that died before submitting refinement, or a changed
-  `refinement_level_of_theory`, get their records on resume. The
-  sampling summary now covers
-  all clusters and reports how many sites each one contributed by
-  harvesting. Datasets and entry names are unchanged, so existing runs
-  resume as they are. Regression tests cover the no-resample, harvest-
-  counts-toward-target, top-up-stops-at-target and harvest-skips-
-  refined cases.
-
-- **`energy_benchmark`: results are now reported per optimization
-  geometry.** Reaction entries have always been per `(structure,
-  opt_level_of_theory)` pair, but the printed MAE summary pooled every
-  geometry's errors into one unlabeled table — with several opt LOTs
-  each functional's MAE was an average over all geometry sets, and even
-  with one LOT the output never said which geometry it belonged to. The
-  BE and gCP-corrected summaries now print one full per-category section
-  per entry in `opt_level_of_theory`, each labeled with its geometry LOT
-  and computed only from that LOT's binding sites (new
-  `log_mae_per_geometry` helper, suffix-matched on the entry names). A
-  LOT with no completed entries warns and is skipped. Regression tests
-  cover per-section MAE separation and the skip path.
-
-- **`energy_benchmark`: open-shell CCSD(T)/CBS records no longer die on
-  the DF-CCSD iteration cap.** On open-shell systems (seen on CN and
-  CH3O) DIIS can oscillate around the residual criterion with the energy
-  already converged to ~1e-7 Eh, and the default `cc_maxiter` then kills
-  a converged calculation. `get_cc_keywords` now sets `cc_maxiter: 200`
-  in the open-shell branch; the closed-shell branch is unchanged.
-  Existing CBS specs on the server keep their stored keywords — repairing
-  the already-failed records needs the spec-keyword update plus
-  cancel→uncancel→reset on those records (documented procedure).
-
-- **`mbe_extract`: ZPVE-corrected MBE binding energies were too large by
-  2·ΔZPVE.** MBE BEs are positive-convention (complex minus fragments,
-  negated) and `Delta_ZPVE` = ZPVE(complex) − ZPVE(parts) is positive, so
-  the correction has to be subtracted. The `+` had been carried over from
-  `extract`, where BEs are negative-convention and `+` is right. The
-  regression test that locked in the wrong sign now checks it with
-  asymmetric numbers.
-
-- **`extract` / `apply_lin_models`: `StdDev_all_dft` was taken over the
-  method columns plus the freshly inserted mean.** The mean adds zero
-  deviation but inflates the denominator, so the reported spread was low by
-  √((n−1)/n), about 10 % for five functionals. Both are now computed over
-  the method columns only, as the `--be_methods` path already did.
-
-- **`sampling_periodic`: `random_seed` did not control the adsorbate
-  orientation.** qcelemental's `Molecule.scramble` draws its rotation from
-  numpy's global RNG, not Python's `random`, so only the grid noise was
-  reproducible. The rotation matrix is now built from the workflow's own
-  seeded RNG and passed to `scramble` explicitly.
-
-- **`sampling_periodic`: adsorbates placed on the x = 0 / y = 0 grid lines
-  were split across the cell faces.** The per-atom wrap ran before COM
-  recentering, and the naive mean of the split coordinates put the "centre"
-  mid-cell, so the stored entry kept the split molecule and the duplicate
-  filter used the same wrong COM. Atoms are now unwrapped (minimum image
-  from the first adsorbate atom) before the COM is taken and wrapped once
-  after centring; the duplicate filter uses the same unwrapped COM.
-
-- **`sampling` (sphere method): any triatomic adsorbate had diameter 0.**
-  `calculate_diameter` special-cased a `(3, 3)` array as "one water
-  molecule", but it is called on the adsorbate, so HCO, H2O, HCN and CO2
-  silently lost the inter-candidate spacing check. `single_site_spherical_sampling`
-  also converted the shell radius to bohr twice (1.89× the requested radius).
-
-- **Open-shell adsorbates lost their multiplicity in MBE fragmentation and in
-  the sampled complexes.** `mbe_fragmentation` hard-coded charge 0 /
-  multiplicity 1 for every fragment, so HCO, CH3O and CH2OH were submitted as
-  singlets; `sampling` and `sampling_periodic` rebuilt the complex without
-  fragment charges/multiplicities and let qcelemental infer a parity-based
-  value. Complexes now carry explicit fragments with their own charge and
-  multiplicity (total charge summed, unpaired electrons coupled high-spin).
-
-- **`be_hess`: cluster names were re-parsed from entry names and broke for
-  anything but `Wnn_mm`.** `split("_")[-3:-1]` gave `CO_cd5` for a cluster
-  named `cd5`, so the reaction dataset was looked up under the wrong name and
-  `compute_hessian` silently submitted nothing. The cluster name is now
-  carried from `check_refinement_status`; a cluster emptied by the RMSD
-  filter is skipped with a warning instead of raising `IndexError`.
-
-- **`compute_hessian` / `compute_be_dft_energies` crashed on basis-less
-  levels of theory** (`gfn2-xtb`, MACE aliases) with a two-way
-  `split("_")`; only the first underscore separates method from basis now.
-
-- **`compute_hessian` reuse pre-query ignored program and dispersion.** A
-  stray psi4 Hessian at the same functional/basis marked an ORCA or Gaussian
-  molecule as done (and vice versa), suppressing submission while
-  `get_zpve_mol` later reported "no Hessian". Reuse is now scoped to the
-  requested program and dispersion keyword.
-
-- **MBE monitors polled forever on cancelled records.** Only COMPLETE and
-  ERROR were terminal and `max_wait` defaults to `None`; CANCELLED, INVALID
-  and DELETED are now terminal failures, logged and counted.
-
-- **`nm_sampling` could loop forever when `client.reset_records` kept
-  failing**; failed reset calls now consume the per-record retry budget.
-  An aborted run (no geometries, modes or displacements) now exits 1
-  instead of logging "finished successfully".
-
-- **Silently discarded QC keywords.** The `nm_sampling`, `geom_benchmark`
-  and `sampling` program-keyword fields (now `qc_keywords`, see Changed)
-  were typed as QCFractal 0.15 keyword IDs and every consumer replaced a
-  non-dict with `{}`, so user SCF options vanished without a trace.
-  `qc_keywords` is an inline dict that reaches the specification; the
-  adapter raises `TypeError` on a non-dict instead of discarding it, and a
-  legacy ID under any of the old names is rejected at config validation.
-
-- **Specification/entry insertions no longer hide server errors.**
-  `add_specification` / `add_entry` return `InsertMetadata`; a same-name
-  spec with different content was silently ignored and the old spec ran.
-  Every insertion site now logs the server's error list.
-
-- **`be_hess` / `energy_benchmark` monitoring waited on every level of theory
-  ever registered on the reaction datasets**, not only the specs submitted
-  in the current run, so ERRORs from old LOTs stalled and polluted the
-  status. `_collect_reaction_record_ids` is now filtered by spec name.
-
-- **`create_or_load_reaction_dataset` crashed on WAITING/RUNNING
-  optimizations** (`final_molecule` is `None`); only COMPLETE records become
-  reaction entries and the entry count reflects successful additions.
-
-- **`check_optimized_molecule` raised a raw `PortalRequestError`** for a
-  missing entry instead of `LevelOfTheoryNotFound`.
-
-- **`rmsd_filter_from_dataset` dropped ERROR records silently and kept exact
-  duplicates** (`rmsd != 0.0`); both now behave as the docstring says.
-
-- **`geom_benchmark` crashed on `record.id` when a LOT had no record for a
-  structure** (qcportal 0.64 returns `None`); the LOT is excluded with a
-  warning.
-
-- **`extract` ZPVE guard counted BE rows, not finished Hessians**, so the
-  linear model could be fitted from fewer than five points; the process-wide
-  `warnings.filterwarnings("ignore")` that hid the resulting `RankWarning`
-  (also in `energy_benchmark`) is gone. `extract` no longer raises `KeyError`
-  when a `be_nocp` entry has no BSSE row (3c methods), and `zpve` no longer
-  raises `TypeError` when the Hessian record has no electronic energy.
-
-- **`pre_exp`: prefactors were 10x too large by default and 1.77x too large
-  for linear molecules.** The `molecule_surface_area` default was written
-  `10e-19`, which is 1e-18 m²; the help text and Minissale et al. 2022 (A
-  fixed to 10⁻¹⁹ m² for all molecules) intend 1e-19 m², and ν is linear in
-  A. The linear-rotor branch implemented Minissale et al. 2022 Eq. 20,
-  `sqrt(pi)/(sigma h^2) * 8 pi^2 kB T * I`, which carries a `sqrt(pi)` left
-  over from the three-dimensional orientation volume (their Table 4 values
-  carry a further factor `pi`); the classical linear rotor is
-  `8 pi^2 I kB T / (sigma h^2)`, which reproduces the spectroscopic
-  high-temperature limit `kB T / (sigma h c B)` (CO at 298 K: 107.3 for
-  B = 1.9313 cm⁻¹, versus 190 for Eq. 20 and 337 for Table 4). The
-  nonlinear branch and the translational part were already correct and
-  reproduce Table 4 to four digits. Tests pin the linear branch to the CO
-  spectroscopic value and the nonlinear one to Minissale Table 4.
-
-- **`pre_exp`: `molecule: []` crashed, the temperature range excluded
-  `T_max` although the log said inclusive, and linear molecules were
-  detected with an exact `Ia == 0` float compare.** `[]` now means all
-  molecules, the range is inclusive, `range_of_temperature` is validated,
-  and linearity uses a relative tolerance (`Ia < 1e-6·Ib`).
-
-- **`sampling` with `store_initial_structures` mangled any path containing a
-  dot** (`.replace(".", "")` ran on the whole path); the early stop fired
-  one cluster late (`>` instead of `>=`); the fallback to the `n_water//3`
-  slot heuristic was a silent bare `except` and now warns with the cause.
-
-- **`sampling_periodic` read the adsorbate through an optimization record at
-  the MACE spec**, which MLP-only runs never have; it now uses the entry's
-  initial-molecule slot like the slab side.
-
-- **`cbs_extrapolation`: `scf_xtpl_helgaker_2` raised `NameError` for array
-  input with `verbose > 2`**; Halkier 1998 DOI corrected.
-
-- **`beep --schema` used the removed pydantic v1 `schema_json`; an invalid
-  config now prints a per-field error list and exits 1** instead of a
-  traceback. Importing `beep` from an uninstalled checkout no longer raises
-  `PackageNotFoundError` (`__version__` falls back to `0.0.0+unknown`).
-
-- **`mbe`: the `add_entry(overwrite=...)` compatibility shim swallowed every
-  `TypeError`**, including molecule validation errors; it now re-raises
-  anything but the signature mismatch.
-
-- **`extract`: methods present only in later clusters no longer vanish
-  from the report.** `concatenate_frames` reindexed every subsequent
-  cluster's frame onto the columns accumulated from the first-iterated
-  cluster, silently projecting away any method that cluster lacked — so
-  a functional (or MACE model) added mid-campaign disappeared from the
-  extraction whenever a method-poor cluster happened to iterate first,
-  making results dependent on cluster iteration order. The reindex is
-  gone; `pd.concat`'s outer join takes the column union, and clusters
-  lacking a method carry NaN rows (downstream means are skipna).
-  Regression test covers both iteration orders.
-
-- **`sampling_periodic`: every frozen-slab optimization died on submission.**
-  `build_freeze_constraint_string` emitted geomeTRIC's *classic text* constraints
-  block (`"$freeze\nxyz 1-3\n"`), but the JSON API that QCEngine drives
-  (`geometric.run_json`) expects the *structured* form and renders that text
-  itself — so it called `.items()` on a `str` and raised
-  `AttributeError: 'str' object has no attribute 'items'` before the first
-  gradient. Every `sampling_periodic` run with `freeze_below_z_ang` /
-  `freeze_atoms` set (i.e. every realistic slab run) failed 100% at step zero.
-  Replaced by `build_freeze_constraints`, returning
-  `{"freeze": [{"type": "xyz", "indices": [...]}]}`. Indices stay **0-based**:
-  geomeTRIC's `commadash` does the 0->1 shift and range compression itself
-  (`[0,1,2] -> "1-3"`), so the frozen atom set is unchanged — only the handoff
-  format is fixed. User-supplied `constraints` are now merged as dicts, and a
-  string raises a clear `ValueError` instead of the geomeTRIC `AttributeError`.
-  New regression test feeds our output through geomeTRIC's own
-  `make_constraints_string` and requires the classic block back.
-  (Removed the now-unused `_atom_index_ranges` helper.)
-
-- **`sampling_periodic`: `coordsys: "cart"` is incompatible with slab freezing.**
-  geomeTRIC raises `RuntimeError: Do not use constraints with Cartesian
-  coordinates`, so the combination could never run — yet
-  `examples/sampling_periodic.json` shipped `{"coordsys": "cart"}` alongside
-  `freeze_below_z_ang`, and the config docstring recommended cart for large
-  slabs. The example now leaves `coordsys` at geomeTRIC's default `tric`, the
-  field description no longer recommends cart (it is also numerically
-  unreliable on large slabs), and a config validator rejects the combination at
-  load time with an actionable message instead of failing mid-run.
-
-- **`be_comp_periodic`: periodic D3 was routed to a non-periodic harness.**
-  `DISPERSION_PROGRAMS` maps `-d3bj` to QCEngine's legacy `dftd3` harness, which
-  wraps the standalone executable and has no periodic support: handed
-  `keywords['cell']`/`['pbc']` it ignores them and returns *cluster* dispersion
-  for a slab, with no error. Added `PERIODIC_DISPERSION_PROGRAMS` /
-  `periodic_dispersion_program()` mapping `dftd3 -> s-dftd3` (the python-API
-  harness that honours cell/pbc; `-d4` already routed to the python-API
-  `dftd4`), applied in `be_comp_periodic` to the periodic *and* gas-phase specs
-  so the `BE = complex - surface - gas` difference cancels within one harness.
-  Scoped to the periodic path on purpose: cluster workflows keep `dftd3`, so
-  their existing dispersion specs and records stay valid.
+- **User-settable geomeTRIC keywords in `sampling`.** Both stages of the
+  sampling workflow now expose the geomeTRIC `optimization_spec.keywords`
+  dict to the config: `SamplingConfig.sampling_opt_keywords` and
+  `SamplingConfig.refinement_opt_keywords`. Fully backward-compatible:
+  both fields default to `None`, and the workflow's prior defaults are
+  preserved unchanged — sampling stays at `{"maxiter": 125}` (geomeTRIC's
+  own default `coordsys: tric` continues to apply), refinement stays at
+  `keywords: None`. When set, sampling-stage keywords are *merged over*
+  the built-in `{"maxiter": 125}` (user's `maxiter` wins if given, other
+  keys added alongside); refinement-stage keywords replace the empty
+  default. Motivating case: on large surfaces (W200 ≈ 600 atoms) the
+  `tric` coordinate system incurs an O(N^2-N^3) Wilson/G-matrix cost per
+  step and dominates wall time; setting `sampling_opt_keywords:
+  {"coordsys": "cart"}` in the config now switches to Cartesian
+  coordinates without a source edit.
 
 ### Changed
 
-- **`be_comp_periodic`: separate queue tag for the dispersion.** New optional
-  `disp_tag`: the dispersion reactions (analytic periodic D4/D3, CPU) are
-  submitted under it, the electronic (MACE, GPU) ones under `be_tag`. Before,
-  both went to `be_tag`, so a GPU tag also carried CPU work and the two kinds of
-  manager could only be kept apart by the programs their environments
-  advertise. Default `None` keeps one tag.
+- **Default job-wait timeout raised to two weeks** in every workflow
+  (was 24 h or 48 h), since batches can wait in a shared queue for days.
 
-- **`be_comp_periodic` / `be_assemble_periodic`: one ReactionDataset per
-  surface family.** New optional `surface_family` (e.g. `"npASW"`): the
-  reactions of all slabs go to `<smol>_<family><suffix>_be` / `_ie` / `_de`
-  instead of one dataset per slab. Per-slab datasets were needed only because
-  the non-periodic axis is padded per slab, so every slab had its own cell
-  keywords and specification; the slabs of a family share the lateral cell and
-  the non-periodic axis is now padded to the largest slab's (any padding above
-  a slab's own is equally valid). Slabs with another lateral cell raise. Entry
-  names already carry the slab; the assembly splits them back per slab and
-  writes the same CSVs. Default `None` keeps one dataset per slab.
+- **The project moved to `astrochem-data/beep`.** Project URLs and the
+  install instructions point there; `stvogt/beep` remains the fork.
 
-- **`sampling_periodic`: a deep cavity-scan best fit that is covered from
-  above goes to the top of the run.** A column running down the wall of a
-  narrow channel can stay inside the scan window for several Angstrom; its
-  best fit could then be the deep end, which placed CO in enclosed cavities
-  (~5 A under the surface, water above, positive frozen-fragment IE). If the
-  slab atoms above the best fit (within 3.5 A laterally) surround it with no
-  azimuthal gap of 120 deg or more, the candidate goes to the top of the run;
-  open channels keep their pore sites.
-
-- **`be_comp_periodic` / `be_assemble_periodic`: BE, IE and DE as
-  ReactionDatasets.** The periodic energies were single points in
-  separate datasets (`<smol>_<slab>_be_sp`, `_surface_be_sp`,
-  `<smol>_gas_be_sp`, and for the IE `_ie_slab_sp` / `_ie_ads_sp`),
-  combined only in the assembly code. Each quantity is now a
-  ReactionDataset per slab whose entries carry the site's stoichiometry
-  (new `periodic_stoichiometry`): `<smol>_<slab>_be` (complex - relaxed
-  bare surface - gas adsorbate), `_ie` (complex - slab - adsorbate,
-  frozen at the complex geometry) and `_de` (frozen fragments - relaxed
-  references), so BE = IE + DE holds on the server. `quantity` 'be' and
-  'ie' build one dataset, 'all' all three. Every component uses the same
-  periodic specification, the gas-phase adsorbate included; a component
-  shared between datasets is one record. The assembly reads the reaction
-  records and their components and writes the same CSVs as before.
-  Datasets from earlier runs are not read; rerunning `be_comp_periodic`
-  rebuilds them from the existing optimizations and reuses the existing
-  periodic single-point records.
+- **`beep --workflows` prints one line per workflow**, and the README,
+  getting-started guide, index and API reference list all workflows.
 
 - **Program keywords are `qc_keywords` in every workflow config.** The
   per-program QC options (psi4/ORCA/Gaussian keywords such as `guess`,
@@ -482,134 +252,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   intramolecular-stretch-and-bend of a mid-position fragment classified
   by frequency as before.
 
-### Added
-
-- **Commit-authorship policy + CI enforcement** (`CONTRIBUTING.md`,
-  `.github/workflows/attribution.yaml`,
-  `.github/scripts/check_ai_attribution.py`). The authors of a commit have
-  to be people: AI assistants may be used freely and disclosed freely
-  (`Made-with:` trailers, message-body mentions), but must not appear as
-  commit author, committer, or `Co-authored-by:` trailer. A pull-request-only
-  CI job checks the commits each PR adds (merged history is never
-  retro-failed); detection keys on vendor email addresses, bot accounts, and
-  assistant product names, never on a bare first name. Adapted from the
-  equivalent policy in the stvogt/mace fork. BEEP's first CI workflow.
-
-- **New workflow `be_assemble_periodic`** — extraction workflow closing the
-  periodic BE pipeline. Reads the paired MACE-electronic + explicit-dispersion
-  single-point energies submitted by `be_comp_periodic` (from the
-  `<smol>_<slab>_be_sp`, `<smol>_<slab>_surface_be_sp`, and `<smol>_gas_be_sp`
-  SinglepointDatasets), sums electronic + dispersion per record to composite
-  BE-LOT totals, and computes per site
-  `BE = E(complex) - E(bare_site) - E(adsorbate_gas)` shifted by a
-  configurable `zpve_correction_kcal_mol` (scalar per adsorbate; kept as
-  config so no periodic Hessians are ever needed). Only sites COMPLETE in
-  all three record sets yield a BE; missing/errored records are logged and
-  skipped. Writes `<molecule>/data/<prefix>_<slab>.csv` per slab (with
-  intermediate hartree energies for auditability) and a
-  `<prefix>_summary.csv` across all slabs.
-
-- **New workflow `be_comp_periodic`** — submission workflow for periodic
-  binding energies on `sampling_periodic` outputs. Range-separated: pairs
-  an MLP electronic spec with an explicit dispersion spec, using the
-  QCEngine MACE + `dftd3`/`dftd4` harness patches that read
-  `cell`/`pbc` from spec keywords. Per slab, registers the two paired
-  specs on:
-  - `<smol>_<slab>_be_sp` — SPs on optimized complex geometries
-  - `<smol>_<slab>_surface_be_sp` — SPs on per-site bare-surface geometries
-  Once (shared across runs), same paired specs on `<smol>_gas_be_sp`
-  (non-periodic — no cell/pbc in the gas-phase adsorbate SPs). Submits all,
-  waits for completion. Only entries that appear COMPLETE in both the
-  complex and bare-surface datasets from `sampling_periodic` are BE-
-  evaluated, guaranteeing a per-site reference is always available for the
-  downstream difference. Assembly of the per-site BE = E(complex) −
-  E(bare_site) − E(adsorbate_gas), plus per-adsorbate ZPVE correction,
-  happens in the paired `be_assemble_periodic` workflow. Config
-  requires an MLP `be_electronic_lot` and a dispersion string
-  (`mpwb1k-d4`, `b3lyp-d3bj`, etc.) — the dispersion program is inferred
-  from the suffix by the existing `_split_dispersion` helper. New adapter
-  helper `add_energy_spec` (sister of `add_gradient_spec`) added.
-
-- **New workflow `sampling_periodic`** — grid-based binding-site sampling
-  on periodic slabs, MLP-only (MACE). Complements the cluster-based
-  `sampling` workflow. Single-pass optimization (no separate refinement
-  stage): for each slab in a `surface_collection`, generates one adsorbate
-  candidate per node on a PBC-aware xy grid, submits an MLP optimization
-  per candidate, and reports per-slab unique binding sites via RMSD
-  filtering.
-
-  Ported from gbovolenta's `sampling_grid_noise_*.py` monoliths with the
-  following changes to what shipped there:
-  - **PBC-aware placement**: minimum-image nearest-atom search, wraps
-    adsorbate atoms back into the cell after placement, and covers the
-    full periodic footprint (no dead 1 Å borders — the monoliths' grid
-    started at 1 Å from each edge to avoid boundary artefacts that PBC
-    now handles correctly).
-  - **Improved cavity strategy**: widened `cavity_z_scan_window_ang`
-    (default 1.0 Å, was implicit 0.5 Å), scans the full z-range and
-    picks the *best-fit* z rather than the first hit, and gracefully
-    skips a grid node when no z qualifies (the monoliths would inherit
-    a stale `z_shift` from a previous iteration).
-  - **Sanity check over every adsorbate atom** (not just one), with an
-    explicit `sanity_max_iter` cap on the retry loop so an impossible
-    site is skipped cleanly instead of looping forever.
-  - **Seeded RNG (`random_seed`)** for reproducibility.
-  - **`freeze_below_z_ang` / `freeze_atoms`** — freeze bottom slab layers
-    during optimization via geomeTRIC's `constraints` keyword (compressed
-    to `$freeze / xyz i-j,k` ranges). Explicit atom list overrides the z
-    threshold. Neither set = fully relaxed.
-  - **Cell resolution**: config-level `cell` overrides; falls back to
-    per-slab `surface.extras['cell']` if unset. `pbc` defaults to a 2D
-    slab `[True, True, False]`.
-  - **Adsorbate auto-centering in xy**: every generated candidate is slid
-    (unconditional, unwarrantied) so the adsorbate COM sits at the periodic
-    cell center. Pure PBC gauge shift — energy, gradient, Hessian invariant
-    — but makes visualisation and human inspection dramatically cleaner
-    (no boundary-straddling adsorbates). Z is left untouched so
-    `freeze_below_z_ang` still picks the same atoms and the vacuum gap is
-    preserved.
-  - **Aggregate `all_sampled_sites_<slab>.xyz`** always written under
-    `data/`, showing the slab plus every accepted adsorbate copy in its
-    *pre-centering* placement — matching the monoliths'
-    `all_sampled_sites.xyz` output and preserving spatial coverage for
-    visual inspection. Per-candidate xyz files remain gated behind
-    `store_initial_structures=true`.
-  - **Per-site bare-surface companion opts** — for every unique confirmed
-    binding site (after the RMSD filter), the adsorbate is stripped from
-    the optimized complex and the remaining surface is re-optimized under
-    the same LOT + freeze policy + cell/pbc. Results land in a sibling
-    OptimizationDataset `<smol>_<slab>_surface` with entry names matching
-    the sampling entries (1:1). Point: recover the site-specific slab
-    deformation energy on amorphous ice — using a shared bare-slab
-    reference for every site drops that ~5-20 meV contribution. Cheap
-    with an MLP, prohibitive with DFT. Feeds the future
-    `be_comp_periodic` / `be_assemble_periodic` workflows.
-
-  Requires the QCEngine MACE-harness patch that reads
-  `keywords['cell']` / `keywords['pbc']` from the QC specification; the
-  cell + pbc are threaded through those keywords per submission so
-  QCFractal caches remain correct (different cells hash to different
-  specs). See `examples/sampling_periodic.json` and
-  `beep --schema sampling_periodic` for all fields.
-
-- **User-settable geomeTRIC keywords in `sampling`.** Both stages of the
-  sampling workflow now expose the geomeTRIC `optimization_spec.keywords`
-  dict to the config: `SamplingConfig.sampling_opt_keywords` and
-  `SamplingConfig.refinement_opt_keywords`. Fully backward-compatible:
-  both fields default to `None`, and the workflow's prior defaults are
-  preserved unchanged — sampling stays at `{"maxiter": 125}` (geomeTRIC's
-  own default `coordsys: tric` continues to apply), refinement stays at
-  `keywords: None`. When set, sampling-stage keywords are *merged over*
-  the built-in `{"maxiter": 125}` (user's `maxiter` wins if given, other
-  keys added alongside); refinement-stage keywords replace the empty
-  default. Motivating case: on large surfaces (W200 ≈ 600 atoms) the
-  `tric` coordinate system incurs an O(N^2-N^3) Wilson/G-matrix cost per
-  step and dominates wall time; setting `sampling_opt_keywords:
-  {"coordsys": "cart"}` in the config now switches to Cartesian
-  coordinates without a source edit.
-
-### Changed
-
 - **Adaptive surface-anchored binding-site sampler** (now the default;
   the legacy sampler selectable via the new config field
   `SamplingConfig.sampling_method: "adaptive" | "sphere"`, default
@@ -631,6 +273,223 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   accessible-anchor count rather than the old `n_water//3` (W200: ~371 vs 66).
 
 ### Fixed
+
+- **`sampling`: resume submits missing refinement calculations.** Every
+  nonempty refinement dataset is now submitted at the requested refinement
+  level before checking the binding-site target, even when harvesting adds
+  no new geometries. This recovers interrupted submissions and supports a
+  changed refinement level. Existing calculation records are reused, and
+  empty datasets are skipped.
+
+- **`mbe_extract`: higher-order decomposition and convergence.** Extraction
+  now retains every reported n-body energy contribution for CP, NOCP and VMFC,
+  and writes cumulative and per-order CSV/report columns beyond third order.
+  The geometric-tail estimate uses the highest two adjacent interaction
+  increments. Missing/non-finite terms or a zero denominator leave the
+  estimate unavailable instead of falling back to a misleading lower-order
+  ratio. Existing first-through-third-order column names are preserved.
+
+- **`pre_exp`: atoms got a zero prefactor.** With all three moments of
+  inertia zero, `is_linear_rotor(0, 0)` is false and the nonlinear branch
+  multiplied by `sqrt(Ia Ib Ic) = 0`, so `pre_exponential_factor` returned
+  `nu = 0` for H, C, N, O. Atoms are now detected (`is_atom`, all moments
+  below 1e-50 kg m^2) and take `q_rot = 1`, so `nu` reduces to the
+  translational term. Test added.
+
+- **`sampling`: relaunches resume instead of re-sampling finished
+  clusters.** `run()` walked the clusters in order and ran a full
+  placement + gfn2 round on each one before checking the target, so a
+  relaunch after a crash or a timeout re-sampled every finished cluster
+  (a whole gfn2 batch per cluster, often hitting the 24 h limit again
+  before reaching the remaining ones), and a running workflow never
+  revisited a cluster whose sampling optimizations finished or were
+  reset after it had moved on. `run()` is now three phases: a pre-scan
+  that opens every cluster's `pre_<mol>_<w>` / `<mol>_<w>` datasets and
+  logs a resume table (sampled / complete / refined per cluster); a
+  harvest pass (new `harvest_cluster`) that waits for pending sampling
+  optimizations, filters the completed ones not yet in the refinement
+  dataset and resubmits refinement for the new unique sites, without
+  generating any placements; and a top-up pass that runs the existing
+  per-cluster placement loop only while the global refined count is
+  still below `total_binding_sites`, visiting never-sampled clusters
+  first and topping up already-sampled ones only if the target is still
+  unmet after every cluster has had one round (a second round on a
+  sampled cluster mostly rediscovers minima the filter already
+  removed). After harvesting, refinement is resubmitted for every
+  cluster with refined entries (idempotent), so sites registered by a
+  run that died before submitting refinement, or a changed
+  `refinement_level_of_theory`, get their records on resume. The
+  sampling summary now covers
+  all clusters and reports how many sites each one contributed by
+  harvesting. Datasets and entry names are unchanged, so existing runs
+  resume as they are. Regression tests cover the no-resample, harvest-
+  counts-toward-target, top-up-stops-at-target and harvest-skips-
+  refined cases.
+
+- **`energy_benchmark`: results are now reported per optimization
+  geometry.** Reaction entries have always been per `(structure,
+  opt_level_of_theory)` pair, but the printed MAE summary pooled every
+  geometry's errors into one unlabeled table — with several opt LOTs
+  each functional's MAE was an average over all geometry sets, and even
+  with one LOT the output never said which geometry it belonged to. The
+  BE and gCP-corrected summaries now print one full per-category section
+  per entry in `opt_level_of_theory`, each labeled with its geometry LOT
+  and computed only from that LOT's binding sites (new
+  `log_mae_per_geometry` helper, suffix-matched on the entry names). A
+  LOT with no completed entries warns and is skipped. Regression tests
+  cover per-section MAE separation and the skip path.
+
+- **`energy_benchmark`: open-shell CCSD(T)/CBS records no longer die on
+  the DF-CCSD iteration cap.** On open-shell systems (seen on CN and
+  CH3O) DIIS can oscillate around the residual criterion with the energy
+  already converged to ~1e-7 Eh, and the default `cc_maxiter` then kills
+  a converged calculation. `get_cc_keywords` now sets `cc_maxiter: 200`
+  in the open-shell branch; the closed-shell branch is unchanged.
+  Existing CBS specs on the server keep their stored keywords — repairing
+  the already-failed records needs the spec-keyword update plus
+  cancel→uncancel→reset on those records (documented procedure).
+
+- **`mbe_extract`: ZPVE-corrected MBE binding energies were too large by
+  2·ΔZPVE.** MBE BEs are positive-convention (complex minus fragments,
+  negated) and `Delta_ZPVE` = ZPVE(complex) − ZPVE(parts) is positive, so
+  the correction has to be subtracted. The `+` had been carried over from
+  `extract`, where BEs are negative-convention and `+` is right. The
+  regression test that locked in the wrong sign now checks it with
+  asymmetric numbers.
+
+- **`extract` / `apply_lin_models`: `StdDev_all_dft` was taken over the
+  method columns plus the freshly inserted mean.** The mean adds zero
+  deviation but inflates the denominator, so the reported spread was low by
+  √((n−1)/n), about 10 % for five functionals. Both are now computed over
+  the method columns only, as the `--be_methods` path already did.
+
+- **`sampling` (sphere method): any triatomic adsorbate had diameter 0.**
+  `calculate_diameter` special-cased a `(3, 3)` array as "one water
+  molecule", but it is called on the adsorbate, so HCO, H2O, HCN and CO2
+  silently lost the inter-candidate spacing check. `single_site_spherical_sampling`
+  also converted the shell radius to bohr twice (1.89× the requested radius).
+
+- **Open-shell adsorbates lost their multiplicity in MBE fragmentation and in
+  the sampled complexes.** `mbe_fragmentation` hard-coded charge 0 /
+  multiplicity 1 for every fragment, so HCO, CH3O and CH2OH were submitted as
+  singlets; `sampling` rebuilt the complex without
+  fragment charges/multiplicities and let qcelemental infer a parity-based
+  value. Complexes now carry explicit fragments with their own charge and
+  multiplicity (total charge summed, unpaired electrons coupled high-spin).
+
+- **`be_hess`: cluster names were re-parsed from entry names and broke for
+  anything but `Wnn_mm`.** `split("_")[-3:-1]` gave `CO_cd5` for a cluster
+  named `cd5`, so the reaction dataset was looked up under the wrong name and
+  `compute_hessian` silently submitted nothing. The cluster name is now
+  carried from `check_refinement_status`; a cluster emptied by the RMSD
+  filter is skipped with a warning instead of raising `IndexError`.
+
+- **`compute_hessian` / `compute_be_dft_energies` crashed on basis-less
+  levels of theory** (`gfn2-xtb`, MACE aliases) with a two-way
+  `split("_")`; only the first underscore separates method from basis now.
+
+- **`compute_hessian` reuse pre-query ignored program and dispersion.** A
+  stray psi4 Hessian at the same functional/basis marked an ORCA or Gaussian
+  molecule as done (and vice versa), suppressing submission while
+  `get_zpve_mol` later reported "no Hessian". Reuse is now scoped to the
+  requested program and dispersion keyword.
+
+- **MBE monitors polled forever on cancelled records.** Only COMPLETE and
+  ERROR were terminal and `max_wait` defaults to `None`; CANCELLED, INVALID
+  and DELETED are now terminal failures, logged and counted.
+
+- **`nm_sampling` could loop forever when `client.reset_records` kept
+  failing**; failed reset calls now consume the per-record retry budget.
+  An aborted run (no geometries, modes or displacements) now exits 1
+  instead of logging "finished successfully".
+
+- **Silently discarded QC keywords.** The `nm_sampling`, `geom_benchmark`
+  and `sampling` program-keyword fields (now `qc_keywords`, see Changed)
+  were typed as QCFractal 0.15 keyword IDs and every consumer replaced a
+  non-dict with `{}`, so user SCF options vanished without a trace.
+  `qc_keywords` is an inline dict that reaches the specification; the
+  adapter raises `TypeError` on a non-dict instead of discarding it, and a
+  legacy ID under any of the old names is rejected at config validation.
+
+- **Specification/entry insertions no longer hide server errors.**
+  `add_specification` / `add_entry` return `InsertMetadata`; a same-name
+  spec with different content was silently ignored and the old spec ran.
+  Every insertion site now logs the server's error list.
+
+- **`be_hess` / `energy_benchmark` monitoring waited on every level of theory
+  ever registered on the reaction datasets**, not only the specs submitted
+  in the current run, so ERRORs from old LOTs stalled and polluted the
+  status. `_collect_reaction_record_ids` is now filtered by spec name.
+
+- **`create_or_load_reaction_dataset` crashed on WAITING/RUNNING
+  optimizations** (`final_molecule` is `None`); only COMPLETE records become
+  reaction entries and the entry count reflects successful additions.
+
+- **`check_optimized_molecule` raised a raw `PortalRequestError`** for a
+  missing entry instead of `LevelOfTheoryNotFound`.
+
+- **`rmsd_filter_from_dataset` dropped ERROR records silently and kept exact
+  duplicates** (`rmsd != 0.0`); both now behave as the docstring says.
+
+- **`geom_benchmark` crashed on `record.id` when a LOT had no record for a
+  structure** (qcportal 0.64 returns `None`); the LOT is excluded with a
+  warning.
+
+- **`extract` ZPVE guard counted BE rows, not finished Hessians**, so the
+  linear model could be fitted from fewer than five points; the process-wide
+  `warnings.filterwarnings("ignore")` that hid the resulting `RankWarning`
+  (also in `energy_benchmark`) is gone. `extract` no longer raises `KeyError`
+  when a `be_nocp` entry has no BSSE row (3c methods), and `zpve` no longer
+  raises `TypeError` when the Hessian record has no electronic energy.
+
+- **`pre_exp`: prefactors were 10x too large by default and 1.77x too large
+  for linear molecules.** The `molecule_surface_area` default was written
+  `10e-19`, which is 1e-18 m²; the help text and Minissale et al. 2022 (A
+  fixed to 10⁻¹⁹ m² for all molecules) intend 1e-19 m², and ν is linear in
+  A. The linear-rotor branch implemented Minissale et al. 2022 Eq. 20,
+  `sqrt(pi)/(sigma h^2) * 8 pi^2 kB T * I`, which carries a `sqrt(pi)` left
+  over from the three-dimensional orientation volume (their Table 4 values
+  carry a further factor `pi`); the classical linear rotor is
+  `8 pi^2 I kB T / (sigma h^2)`, which reproduces the spectroscopic
+  high-temperature limit `kB T / (sigma h c B)` (CO at 298 K: 107.3 for
+  B = 1.9313 cm⁻¹, versus 190 for Eq. 20 and 337 for Table 4). The
+  nonlinear branch and the translational part were already correct and
+  reproduce Table 4 to four digits. Tests pin the linear branch to the CO
+  spectroscopic value and the nonlinear one to Minissale Table 4.
+
+- **`pre_exp`: `molecule: []` crashed, the temperature range excluded
+  `T_max` although the log said inclusive, and linear molecules were
+  detected with an exact `Ia == 0` float compare.** `[]` now means all
+  molecules, the range is inclusive, `range_of_temperature` is validated,
+  and linearity uses a relative tolerance (`Ia < 1e-6·Ib`).
+
+- **`sampling` with `store_initial_structures` mangled any path containing a
+  dot** (`.replace(".", "")` ran on the whole path); the early stop fired
+  one cluster late (`>` instead of `>=`); the fallback to the `n_water//3`
+  slot heuristic was a silent bare `except` and now warns with the cause.
+
+- **`cbs_extrapolation`: `scf_xtpl_helgaker_2` raised `NameError` for array
+  input with `verbose > 2`**; Halkier 1998 DOI corrected.
+
+- **`beep --schema` used the removed pydantic v1 `schema_json`; an invalid
+  config now prints a per-field error list and exits 1** instead of a
+  traceback. Importing `beep` from an uninstalled checkout no longer raises
+  `PackageNotFoundError` (`__version__` falls back to `0.0.0+unknown`).
+
+- **`mbe`: the `add_entry(overwrite=...)` compatibility shim swallowed every
+  `TypeError`**, including molecule validation errors; it now re-raises
+  anything but the signature mismatch.
+
+- **`extract`: methods present only in later clusters no longer vanish
+  from the report.** `concatenate_frames` reindexed every subsequent
+  cluster's frame onto the columns accumulated from the first-iterated
+  cluster, silently projecting away any method that cluster lacked — so
+  a functional (or MACE model) added mid-campaign disappeared from the
+  extraction whenever a method-poor cluster happened to iterate first,
+  making results dependent on cluster iteration order. The reindex is
+  gone; `pd.concat`'s outer join takes the column union, and clusters
+  lacking a method carry NaN rows (downstream means are skipna).
+  Regression test covers both iteration orders.
 
 - **`nm_sampling`: `NameError` on the imaginary-mode abort path** — the abort
   and pre-run messages referenced an undefined `molden_dir`; they now point to
@@ -1212,10 +1071,3 @@ configs and the legacy `launch_*.py` scripts no longer work.
    migration script was used.
 
 [0.12.0]: https://github.com/astrochem-data/beep/releases/tag/v0.12.0
-
-## Periodic workflow migration
-
-Periodic sampling, BE/IE/DE computation and assembly, their configuration models,
-geometry helpers and examples moved to beep-mlp. Use
-`beep-mlp <workflow> --config FILE` with the existing JSON configuration.
-BEEP retains cluster MACE support and shared QCFractal utilities.

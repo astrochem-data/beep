@@ -1083,6 +1083,7 @@ def test_collect_reaction_record_ids_filters_by_spec_names():
     ds = MagicMock()
     rec = MagicMock(); rec.id = 7
     ds.iterate_records.return_value = [("e1", "pbe_def2-svp", rec)]
+    ds.specification_names = ["pbe_def2-svp", "pbe-d3bj"]
     client.get_dataset.return_value = ds
 
     ids = _collect_reaction_record_ids(
