@@ -5,7 +5,7 @@ All notable changes to BEEP are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — 0.17.0.dev
+## [Unreleased] — 0.20.0.dev
 
 ### Added
 
